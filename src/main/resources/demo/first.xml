@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<realty-feed xmlns="http://webmaster.yandex.ru/schemas/feed/realty/2010-06">
+  <offer internal-id="001"><name>Квартира на Липовой</name><url>https://listings.example.org/001</url><image>https://images.example.org/front.jpg</image></offer>
+  <offer internal-id="002"><name>Студия у парка</name><url>https://listings.example.org/002</url><image>https://images.example.org/studio.jpg</image></offer>
+  <offer internal-id="003"><name>Дом на Садовой</name><url>https://listings.example.org/003</url><image>https://images.example.org/front.jpg</image><image>https://images.example.org/old.jpg</image></offer>
+</realty-feed>

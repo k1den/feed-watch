@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<yml_catalog><shop><offers>
+  <offer id="004"><name>Квартира на Берёзовой</name><url>https://listings.example.org/004</url></offer>
+  <offer id="003"><name>Дом на Садовой</name><url>https://listings.example.org/003</url><picture>https://images.example.org/front.jpg</picture><picture>https://images.example.org/missing.jpg</picture></offer>
+  <offer id="001"><name>Квартира на Липовой</name><url>https://listings.example.org/001</url><picture>https://images.example.org/front.jpg</picture></offer>
+</offers></shop></yml_catalog>
