@@ -23,16 +23,15 @@ class PhotoStage {
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(
         4, Thread.ofPlatform().daemon().name("photo-check-", 0).factory());
     private final ImageProbe probe;
-    private final FeedInput input;
     private final History history;
 
-    PhotoStage(ImageProbe probe, FeedInput input, History history) {
+    PhotoStage(ImageProbe probe, History history) {
         this.probe = probe;
-        this.input = input;
         this.history = history;
     }
 
-    PhotoWork run(long sourceId, long run, Map<String, Offer> offers) throws InterruptedException {
+    PhotoWork run(long sourceId, long run, Map<String, Offer> offers, FeedInput.PhotoFetcher fetcher)
+            throws InterruptedException {
         long deadline = System.nanoTime() + BUDGET.toNanos();
         var urls = List.copyOf(groups(offers).keySet());
         var selected = batch(urls, history.photoCursor(sourceId));
@@ -40,7 +39,7 @@ class PhotoStage {
         var tasks = selected.stream().map(url -> queue.submit(() -> {
             long remaining = deadline - System.nanoTime();
             return remaining <= 0 ? null : probe.test(url, address ->
-                input.photo(address, Duration.ofNanos(Math.min(remaining, REQUEST_NANOS))));
+                fetcher.get(address, Duration.ofNanos(Math.min(remaining, REQUEST_NANOS))));
         })).toList();
         var finished = new HashSet<String>();
         int checked = 0;

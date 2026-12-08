@@ -26,10 +26,15 @@
   <header class="dashboard-heading">
     <div class="heading-copy">
       <h1>Фид на контроле</h1>
-      <p class="source" th:text="${data.source.demo ? 'Локальный демофид' : data.source.url}">Локальный демофид</p>
+      <p class="source" th:if="${data.source.demo}">Локальный демофид</p>
     </div>
-    <form class="controls" method="post" action="/checks">
+    <form class="controls check-controls" method="post" action="/checks">
       <input type="hidden" name="token" th:value="${formToken}">
+      <label class="feed-url">URL фида
+        <input type="url" name="feedUrl" maxlength="8192" autocomplete="off" spellcheck="false"
+               placeholder="https://example.org/realty.xml" th:value="${data.source.demo ? '' : data.source.url}"
+               th:disabled="${data.busy()}">
+      </label>
       <label th:if="${data.source.demo}">Сценарий
         <select name="scenario" th:disabled="${data.busy()}">
           <option value="first" th:selected="${data.source.scenario == 'first'}">Первый снимок</option>
@@ -38,8 +43,12 @@
         </select>
       </label>
       <button class="button button-primary" th:disabled="${data.busy()}">Проверить сейчас</button>
+      <button class="button button-secondary" name="useDemo" value="true" formnovalidate
+              th:if="${!data.source.demo}" th:disabled="${data.busy()}">Деморежим</button>
     </form>
   </header>
+
+  <p class="notice notice-warning feedback" role="alert" th:if="${feedback != null}" th:text="${feedback}"></p>
 
   <div class="card feed-overview" th:with="latest=${data.latest()}">
     <dl class="timing">

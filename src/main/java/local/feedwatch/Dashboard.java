@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
 class Dashboard {
@@ -47,15 +48,30 @@ class Dashboard {
 
     @PostMapping("/checks")
     String check(@RequestParam String token, @RequestParam(required = false) String scenario,
-                 HttpServletRequest request) {
+                 @RequestParam(required = false) String feedUrl,
+                 @RequestParam(defaultValue = "false") boolean useDemo,
+                 HttpServletRequest request, RedirectAttributes redirect) {
         local(request);
         if (!formToken.equals(token)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (scenario != null && (!checks.demo() || !SCENARIOS.contains(scenario))) {
+        if (scenario != null && !SCENARIOS.contains(scenario)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        checks.start(scenario);
+        String target = feedUrl == null || feedUrl.isBlank() ? null : feedUrl.strip();
+        if (useDemo) {
+            target = "";
+        } else if (target != null) {
+            try {
+                BoundedHttp.checkedUri(target);
+            } catch (FeedProblem ex) {
+                redirect.addFlashAttribute("feedback", ex.getMessage());
+                return "redirect:/";
+            }
+        }
+        if (!checks.start(target, scenario)) {
+            redirect.addFlashAttribute("feedback", "Проверка уже выполняется. Дождитесь её завершения.");
+        }
         return "redirect:/";
     }
 

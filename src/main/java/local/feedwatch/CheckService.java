@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 @Service
 class CheckService {
+    private static final String DEMO_SOURCE = "demo:fixture";
     private static final Logger log = LoggerFactory.getLogger(CheckService.class);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final History history;
@@ -24,7 +25,7 @@ class CheckService {
     private final FeedInput input;
     private final PhotoStage photos;
     private final boolean startup;
-    private long sourceId;
+    private volatile long sourceId;
     private boolean active;
     private boolean closing;
 
@@ -43,45 +44,48 @@ class CheckService {
 
     @PostConstruct
     void initialize() {
-        sourceId = history.source(input.sourceUrl(), input.demo()).id();
+        String configuredUrl = input.configuredUrl();
+        sourceId = history.activeSource(configuredUrl).orElseGet(() -> source(configuredUrl).id());
         history.interruptUnfinished();
     }
 
     @EventListener(ApplicationReadyEvent.class)
     void startupCheck() {
         if (startup) {
-            start(null);
+            start(null, null);
         }
     }
 
     @Scheduled(fixedDelayString = "${CHECK_INTERVAL_MINUTES:60}", initialDelayString = "${CHECK_INTERVAL_MINUTES:60}",
         timeUnit = TimeUnit.MINUTES)
     void scheduledCheck() {
-        start(null);
+        start(null, null);
     }
 
     long sourceId() { return sourceId; }
-    boolean demo() { return input.demo(); }
 
-    synchronized boolean start(String scenario) {
+    synchronized boolean start(String target, String scenario) {
         if (active || closing) {
             return false;
         }
-        if (scenario != null) {
-            history.scenario(sourceId, scenario);
-        }
-        var source = history.source(sourceId);
-        long run = history.begin(sourceId);
+        var selected = target == null ? history.source(sourceId) : source(target);
+        String demoScenario = selected.demo() ? scenario : null;
+        long run = history.beginActive(selected.id(), input.configuredUrl(), demoScenario);
+        sourceId = selected.id();
         active = true;
-        worker.execute(() -> check(source, run));
+        worker.execute(() -> check(selected, demoScenario == null ? selected.scenario() : demoScenario, run));
         return true;
     }
 
-    private void check(Source source, long run) {
+    private Source source(String url) {
+        return url.isEmpty() ? history.source(DEMO_SOURCE, true) : history.source(url, false);
+    }
+
+    private void check(Source source, String demoScenario, long run) {
         try {
             Map<String, Offer> offers;
             try {
-                offers = parser.parse(input.xml(source));
+                offers = parser.parse(input.xml(source, demoScenario));
                 history.save(source.id(), run, offers);
             } catch (FeedProblem ex) {
                 history.finish(run, ex.status, ex.getMessage());
@@ -93,12 +97,12 @@ class CheckService {
             }
 
             try {
-                var outcome = photos.run(source.id(), run, offers);
+                var outcome = photos.run(source.id(), run, offers, input.photos(source));
                 history.finishPhotos(source.id(), run, outcome, null);
             } catch (InterruptedException ex) {
                 history.finishPhotos(source.id(), run, new PhotoWork(null, false), "Проверка фото прервана.");
                 Thread.currentThread().interrupt();
-            } catch (RuntimeException ex) {
+            } catch (FeedProblem | RuntimeException ex) {
                 log.error("Photo stage {} failed unexpectedly", run, ex);
                 history.finishPhotos(source.id(), run, new PhotoWork(null, false), "Внутренняя ошибка проверки фото.");
             }

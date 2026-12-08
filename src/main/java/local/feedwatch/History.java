@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Repository
 class History {
@@ -36,9 +37,23 @@ class History {
             """).param(id).query(Source.class).single();
     }
 
-    void scenario(long sourceId, String scenario) {
-        db.sql("update feed_source set scenario = ? where id = ? and demo")
-            .params(scenario, sourceId).update();
+    Optional<Long> activeSource(String configuredUrl) {
+        return db.sql("select source_id from active_feed where configured_url = ?")
+            .param(configuredUrl).query(Long.class).optional();
+    }
+
+    @Transactional
+    long beginActive(long sourceId, String configuredUrl, String scenario) {
+        if (scenario != null) {
+            db.sql("update feed_source set scenario = ? where id = ? and demo")
+                .params(scenario, sourceId).update();
+        }
+        db.sql("""
+            insert into active_feed (configured_url, source_id) values (?, ?)
+            on conflict (singleton) do update
+            set configured_url = excluded.configured_url, source_id = excluded.source_id
+            """).params(configuredUrl, sourceId).update();
+        return begin(sourceId);
     }
 
     long begin(long sourceId) {

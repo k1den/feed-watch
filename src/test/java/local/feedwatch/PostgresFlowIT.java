@@ -1,5 +1,7 @@
 package local.feedwatch;
 
+import com.sun.net.httpserver.HttpServer;
+import org.apache.hc.client5.http.DnsResolver;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -8,7 +10,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.testcontainers.containers.PostgreSQLContainer;
 
+import java.net.CookieManager;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -16,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +31,7 @@ import static org.awaitility.Awaitility.await;
 
 class PostgresFlowIT {
     private static final Pattern TOKEN = Pattern.compile("name=\"token\" value=\"([^\"]+)\"");
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
 
     @Test
     void savesReportsAcrossFailuresAndApplicationRestart() throws Exception {
@@ -132,6 +140,97 @@ class PostgresFlowIT {
         }
     }
 
+    @Test
+    void switchesToUrlAndFetchesFreshXmlAcrossRestarts() throws Exception {
+        var requests = new AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        String url = "http://feed.example.org:" + server.getAddress().getPort() + "/feed.xml";
+        server.createContext("/feed.xml", exchange -> {
+            try (exchange) {
+                int count = requests.incrementAndGet();
+                String id = exchange.getRequestURI().getQuery() == null ? (count == 1 ? "001" : "002") : "003";
+                String photo = url.replace("/feed.xml", "/photo.jpg");
+                var body = ("""
+                    <realty-feed><offer internal-id="%s"><image>%s</image></offer></realty-feed>
+                    """.formatted(id, photo)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+        });
+        var jpeg = new DemoFeed().photo("https://images.example.org/front.jpg").bytes();
+        server.createContext("/photo.jpg", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, jpeg.length);
+                exchange.getResponseBody().write(jpeg);
+            }
+        });
+        server.start();
+        try (var postgres = new PostgreSQLContainer<>("postgres:17.7-alpine")) {
+            postgres.start();
+            long chosen;
+            String secondUrl = url + "?source=other";
+            try (var app = open(postgres)) {
+                var home = home(app);
+                var checks = app.getBean(CheckService.class);
+                var reports = app.getBean(Report.class);
+                long demo = checks.sourceId();
+                assertThat(read(home)).contains("name=\"feedUrl\"");
+                assertThat(submitForm(home, "feedUrl=" + encoded("http://127.0.0.1/feed.xml"))).isEqualTo(302);
+                assertThat(read(home)).contains("Разрешены HTTP/HTTPS-адреса доменов");
+                assertThat(checks.sourceId()).isEqualTo(demo);
+                assertThat(requests).hasValue(0);
+
+                assertThat(submitForm(home, "scenario=first&feedUrl=" + encoded(url))).isEqualTo(302);
+                long firstSource = checks.sourceId();
+                assertThat(firstSource).isNotEqualTo(demo);
+                var initial = finished(reports, firstSource, 1);
+                assertThat(initial.source().url()).isEqualTo(url);
+                assertThat(initial.snapshot().offers()).containsOnlyKeys("001");
+                assertThat(initial.photos().checked()).isEqualTo(1);
+                assertThat(initial.photos().issues()).isEmpty();
+                assertThat(initial.changes()).isEmpty();
+
+                assertThat(submitForm(home, "feedUrl=" + encoded(url))).isEqualTo(302);
+                var next = finished(reports, firstSource, 2);
+                assertThat(next.latest().baselineId()).isEqualTo(initial.snapshot().id());
+                assertThat(next.snapshot().offers()).containsOnlyKeys("002");
+                assertThat(next.changes()).extracting(Change::type).containsExactly(ChangeType.ADDED, ChangeType.MISSING);
+
+                assertThat(submitForm(home, "feedUrl=" + encoded(secondUrl))).isEqualTo(302);
+                chosen = checks.sourceId();
+                assertThat(chosen).isNotEqualTo(firstSource);
+                var different = finished(reports, chosen, 1);
+                assertThat(different.snapshot().offers()).containsOnlyKeys("003");
+                assertThat(different.changes()).isEmpty();
+                assertThat(reports.read(firstSource).runs()).hasSize(2);
+                assertThat(requests).hasValue(3);
+            }
+            try (var app = open(postgres)) {
+                var checks = app.getBean(CheckService.class);
+                var reports = app.getBean(Report.class);
+                assertThat(checks.sourceId()).isEqualTo(chosen);
+                assertThat(reports.read(chosen).source().url()).isEqualTo(secondUrl);
+                checks.scheduledCheck();
+                assertThat(finished(reports, chosen, 2).latest().status()).isEqualTo(FeedStatus.OK);
+                assertThat(requests).hasValue(4);
+                assertThat(submitForm(home(app), "useDemo=true&feedUrl=" + encoded(secondUrl))).isEqualTo(302);
+                assertThat(finished(reports, checks.sourceId(), 1).source().demo()).isTrue();
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static String encoded(String url) {
+        return URLEncoder.encode(url, StandardCharsets.UTF_8);
+    }
+
+    private int submitForm(String home, String fields) throws Exception {
+        var matcher = TOKEN.matcher(read(home));
+        assertThat(matcher.find()).isTrue();
+        return post(home, "token=" + matcher.group(1) + "&" + fields);
+    }
+
     private static ServletWebServerApplicationContext open(PostgreSQLContainer<?> pg) {
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(FeedWatch.class, Fixtures.class).run(
             "--feed.startup=false", "--FEED_URL=", "--PHOTO_ALLOWED_HOSTS=", "--server.port=0",
@@ -166,15 +265,34 @@ class PostgresFlowIT {
     }
 
     private int submit(String home, String scenario, String token) throws Exception {
+        return post(home, "token=" + token + "&scenario=" + scenario);
+    }
+
+    private int post(String home, String body) throws Exception {
         var request = HttpRequest.newBuilder(URI.create(home + "checks")).timeout(Duration.ofSeconds(5))
             .header("Content-Type", "application/x-www-form-urlencoded")
-            .POST(HttpRequest.BodyPublishers.ofString("token=" + token + "&scenario=" + scenario)).build();
+            .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
     }
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Fixtures {
         @Bean @Primary ProbeFixtures probeFixtures() { return new ProbeFixtures(); }
+
+        @Bean @Primary BoundedHttp mockedFeedHttp() {
+            return new BoundedHttp(new DnsResolver() {
+                @Override public InetAddress[] resolve(String host) throws UnknownHostException {
+                    if (!host.equals("feed.example.org")) {
+                        throw new UnknownHostException(host);
+                    }
+                    return new InetAddress[] {InetAddress.getLoopbackAddress()};
+                }
+
+                @Override public String resolveCanonicalHostname(String host) {
+                    return host;
+                }
+            });
+        }
     }
 
     static class ProbeFixtures extends DemoFeed {
