@@ -132,7 +132,7 @@
   <section class="card panel" id="photos" aria-labelledby="photos-title" th:if="${data.photos != null}">
     <header class="panel-header">
       <h2 id="photos-title">Фотографии</h2>
-      <span class="pill" th:classappend="${data.photos.status == 'COMPLETE' ? 'pill-good' : (data.photos.status == 'PARTIAL' ? 'pill-warning' : 'pill-neutral')}"
+      <span class="pill" th:classappend="${data.photos.status == 'COMPLETE' ? 'pill-good' : (data.photos.status == 'RUNNING' or data.photos.status == 'NOT_STARTED' ? 'pill-neutral' : 'pill-warning')}"
             th:text="${view.photoStatus(data.photos.status)}"></span>
     </header>
     <div class="photo-summary">
@@ -147,10 +147,15 @@
       </form>
       <div class="coverage">
         <strong th:text="|Проверено ${data.photos.checked} из ${data.photos.total}|"></strong>
-        <progress th:if="${data.photos.total > 0}" th:value="${data.photos.checked}" th:attr="max=${data.photos.total}"
-                  aria-label="Доля проверенных уникальных ссылок"></progress>
-        <span th:if="${data.photos.checked < data.photos.total}" th:text="|Не проверено ${data.photos.total - data.photos.checked}|"></span>
+        <progress th:if="${data.photos.total > 0}" th:value="${data.photos.processed()}" th:attr="max=${data.photos.total}"
+                  aria-label="Доля обработанных уникальных ссылок"></progress>
+        <span th:if="${data.photos.skipped > 0}" th:text="|Пропущено ${data.photos.skipped}|"></span>
+        <span th:if="${data.photos.pending() > 0}"
+              th:text="${(data.photos.status == 'RUNNING' ? 'Осталось обработать: ' : 'Осталось без проверки: ') + data.photos.pending()}"></span>
       </div>
+      <p class="note" th:if="${data.photos.status == 'PARTIAL' and data.photos.pending() > 0}">
+        Показаны результаты предыдущего запуска. Следующая проверка обработает все уникальные ссылки фида.
+      </p>
       <p th:if="${data.photos.missing > 0}">
         <span th:text="|Объявлений без ссылок на фото: ${data.photos.missing}. ID: |"></span>
         <span class="id" th:text="${#strings.listJoin(data.photos.missingIds, ', ')}"></span>

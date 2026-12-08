@@ -96,28 +96,31 @@ class History {
             """).param(status.name()).param(reason).param(run).update();
     }
 
-    String photoCursor(long sourceId) {
-        return db.sql("select photo_cursor from feed_source where id = ?").param(sourceId)
-            .query(String.class).optional().orElse(null);
-    }
-
     void photo(long run, ImageCheck result) {
         db.sql("insert into image_check (run_id, url, result, code, checked_at, detail) values (?, ?, ?, ?, ?, ?)")
             .param(run).param(result.url()).param(result.result().name()).param(result.code())
             .param(result.checkedAt()).param(result.detail()).update();
     }
 
-    List<ImageCheck> photos(long run) {
-        return db.sql("select url, result, code, checked_at, detail from image_check where run_id = ? order by url")
-            .param(run).query(ImageCheck.class).list();
+    PhotoCounts photoCounts(long run) {
+        return db.sql("""
+            select count(*) filter (where result <> 'NOT_CHECKED') as checked,
+                   count(*) filter (where result = 'NOT_CHECKED') as skipped
+            from image_check where run_id = ?
+            """).param(run).query(PhotoCounts.class).single();
     }
 
-    @Transactional
-    void finishPhotos(long sourceId, long run, PhotoWork outcome, String reason) {
-        db.sql("update feed_source set photo_cursor = coalesce(?, photo_cursor) where id = ?")
-            .param(outcome.cursor()).param(sourceId).update();
+    List<ImageCheck> photoIssues(long run) {
+        return db.sql("""
+            select url, result, code, checked_at, detail from image_check
+            where run_id = ? and result <> 'AVAILABLE'
+            order by (result = 'NOT_CHECKED'), url limit 15
+            """).param(run).query(ImageCheck.class).list();
+    }
+
+    void finishPhotos(long run, PhotoStatus outcome, String reason) {
         db.sql("update check_run set finished_at = clock_timestamp(), photo_status = ?, reason = ? where id = ?")
-            .param(outcome.complete() ? "COMPLETE" : "PARTIAL").param(reason).param(run).update();
+            .param(outcome.name()).param(reason).param(run).update();
     }
 
     void interruptUnfinished() {
@@ -125,7 +128,7 @@ class History {
             update check_run set finished_at = clock_timestamp(),
                 reason = 'Проверка прервана перезапуском приложения.',
                 feed_status = case when feed_status = 'OK' then 'OK' else 'INTERRUPTED' end,
-                photo_status = case when feed_status = 'OK' then 'PARTIAL' else photo_status end
+                photo_status = case when feed_status = 'OK' then 'INTERRUPTED' else photo_status end
             where finished_at is null
             """).update();
     }

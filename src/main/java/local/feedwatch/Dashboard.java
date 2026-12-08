@@ -118,6 +118,9 @@ class Dashboard {
         return switch (status) {
             case "RUNNING" -> "Идёт проверка фотографий";
             case "COMPLETE" -> "Проверка завершена";
+            case "COMPLETE_WITH_SKIPS" -> "Проверка завершена с пропусками";
+            case "INTERRUPTED" -> "Проверка прервана";
+            case "FAILED" -> "Ошибка проверки фото";
             case "PARTIAL" -> "Проверка завершена частично";
             default -> "Не запускалась";
         };

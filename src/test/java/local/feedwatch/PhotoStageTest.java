@@ -2,6 +2,7 @@ package local.feedwatch;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -19,12 +20,24 @@ class PhotoStageTest {
     }
 
     @Test
-    void resumesAfterCursorAndWraps() {
-        var urls = IntStream.rangeClosed(1, 120).mapToObj("photo-%03d"::formatted).toList();
-        var first = PhotoStage.batch(urls, null);
-        assertThat(first).hasSize(100).endsWith("photo-100");
-        var second = PhotoStage.batch(urls, first.getLast());
-        assertThat(second).hasSize(100).startsWith("photo-101").contains("photo-120", "photo-001");
-        assertThat(PhotoStage.batch(List.of("a", "c"), "b")).containsExactly("c", "a");
+    void processesEveryUniqueLinkInAn881PhotoFeed() throws InterruptedException {
+        var urls = IntStream.rangeClosed(1, 881).mapToObj("photo-%03d"::formatted).toList();
+        var a = new Offer("001", "", "", urls);
+        var b = new Offer("002", "", "", List.of(urls.getFirst()));
+        var stored = new LinkedHashSet<String>();
+        var history = new History(null, null) {
+            @Override void photo(long run, ImageCheck result) {
+                assertThat(stored.add(result.url())).isTrue();
+            }
+        };
+        var photos = new PhotoStage(new ImageProbe(), history);
+        try {
+            var outcome = photos.run(1, Map.of(a.id(), a, b.id(), b),
+                (url, timeout) -> new HttpSample(404, "text/plain", new byte[0]));
+            assertThat(outcome).isEqualTo(PhotoStatus.COMPLETE);
+            assertThat(stored).containsExactlyInAnyOrderElementsOf(urls);
+        } finally {
+            photos.stop();
+        }
     }
 }

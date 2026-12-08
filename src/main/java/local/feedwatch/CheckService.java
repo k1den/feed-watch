@@ -101,14 +101,14 @@ class CheckService {
             }
 
             try {
-                var outcome = photos.run(source.id(), run, offers, input.photos(source));
-                history.finishPhotos(source.id(), run, outcome, null);
+                var outcome = photos.run(run, offers, input.photos(source));
+                history.finishPhotos(run, outcome, null);
             } catch (InterruptedException ex) {
-                history.finishPhotos(source.id(), run, new PhotoWork(null, false), "Проверка фото прервана.");
+                history.finishPhotos(run, PhotoStatus.INTERRUPTED, "Проверка фото прервана.");
                 Thread.currentThread().interrupt();
             } catch (FeedProblem | RuntimeException ex) {
                 log.error("Photo stage {} failed unexpectedly", run, ex);
-                history.finishPhotos(source.id(), run, new PhotoWork(null, false), "Внутренняя ошибка проверки фото.");
+                history.finishPhotos(run, PhotoStatus.FAILED, "Внутренняя ошибка проверки фото.");
             }
         } finally {
             try {

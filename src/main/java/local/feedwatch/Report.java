@@ -7,8 +7,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 record ImageIssue(ImageCheck check, List<String> ids) {}
-record PhotoReport(String status, int checked, int total, int missing, List<String> missingIds,
-                   List<ImageIssue> issues) {}
+record PhotoReport(String status, int checked, int skipped, int total, int missing, List<String> missingIds,
+                   List<ImageIssue> issues) {
+    public int processed() { return checked + skipped; }
+    public int pending() { return total - processed(); }
+}
 record ReportData(Source source, List<Run> runs, Snapshot snapshot, List<Change> changes, PhotoReport photos) {
     public Run latest() { return runs.isEmpty() ? null : runs.getFirst(); }
     public boolean busy() { return latest() != null && latest().finished() == null; }
@@ -39,11 +42,10 @@ class Report {
     private PhotoReport photos(Snapshot snapshot, Run current) {
         var groups = PhotoStage.groups(snapshot.offers());
         var missing = snapshot.offers().values().stream().filter(offer -> offer.photos().isEmpty()).map(Offer::id).toList();
-        var checks = current == null ? List.<ImageCheck>of() : history.photos(current.id());
-        int checked = (int) checks.stream().filter(item -> item.result() != PhotoResult.NOT_CHECKED).count();
-        var issues = checks.stream().filter(item -> item.result() != PhotoResult.AVAILABLE).limit(15)
+        var counts = current == null ? new PhotoCounts(0, 0) : history.photoCounts(current.id());
+        var issues = current == null ? List.<ImageIssue>of() : history.photoIssues(current.id()).stream()
             .map(item -> new ImageIssue(item, groups.get(item.url()))).toList();
-        return new PhotoReport(current == null ? "NOT_STARTED" : current.photoStatus(), checked, groups.size(),
-            missing.size(), missing.stream().limit(15).toList(), issues);
+        return new PhotoReport(current == null ? "NOT_STARTED" : current.photoStatus(),
+            counts.checked(), counts.skipped(), groups.size(), missing.size(), missing.stream().limit(15).toList(), issues);
     }
 }

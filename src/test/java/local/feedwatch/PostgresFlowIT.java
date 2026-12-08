@@ -118,7 +118,7 @@ class PostgresFlowIT {
                 assertThat(history.source(separateUrl, false).id()).isEqualTo(other.id());
                 long run = history.begin(other.id());
                 long snapshot = history.save(other.id(), run, initial.snapshot().offers());
-                history.finishPhotos(other.id(), run, new PhotoWork(null, true), null);
+                history.finishPhotos(run, PhotoStatus.COMPLETE, null);
                 assertThat(report.read(other.id()).source().baseline()).isNull();
                 for (int i = 0; i < 32; i++) {
                     long failure = history.begin(other.id());
@@ -134,7 +134,7 @@ class PostgresFlowIT {
                 assertThat(data.snapshot().id()).isEqualTo(updated);
                 assertThat(data.source().baseline()).isEqualTo(first);
                 assertThat(data.runs()).hasSize(6).last().extracting(Run::id).isEqualTo(firstRun);
-                assertThat(history.photos(firstRun)).hasSize(3);
+                assertThat(history.photoCounts(firstRun).checked()).isEqualTo(3);
                 assertThat(read(home(app))).contains("listings.example.org/002", "Проверено 2 из 2");
             }
         }
@@ -153,9 +153,13 @@ class PostgresFlowIT {
                 String cdn = count == 1 ? "cdn.example.org" : "another-cdn.example.org";
                 String photo = url.replace("feed.example.org", cdn).replace("/feed.xml", "/photo.jpg");
                 String blockedPhoto = photo.replace(cdn, "127.0.0.1");
+                int size = count == 2 ? 128 : 1;
+                String images = java.util.stream.IntStream.rangeClosed(1, size)
+                    .mapToObj(index -> "<image>" + photo + "?id=" + index + "</image>")
+                    .collect(java.util.stream.Collectors.joining());
                 var body = ("""
-                    <realty-feed><offer internal-id="%s"><image>%s</image><image>%s</image></offer></realty-feed>
-                    """.formatted(id, photo, blockedPhoto)).getBytes(StandardCharsets.UTF_8);
+                    <realty-feed><offer internal-id="%s">%s<image>%s</image></offer></realty-feed>
+                    """.formatted(id, images, blockedPhoto)).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
@@ -192,6 +196,9 @@ class PostgresFlowIT {
                 assertThat(initial.source().url()).isEqualTo(url);
                 assertThat(initial.snapshot().offers()).containsOnlyKeys("001");
                 assertThat(initial.photos().checked()).isZero();
+                assertThat(initial.photos().skipped()).isEqualTo(2);
+                assertThat(initial.photos().pending()).isZero();
+                assertThat(initial.photos().status()).isEqualTo("COMPLETE_WITH_SKIPS");
                 assertThat(initial.photos().issues()).hasSize(2)
                     .allSatisfy(issue -> assertThat(issue.check().result()).isEqualTo(PhotoResult.NOT_CHECKED));
                 assertThat(initial.changes()).isEmpty();
@@ -206,10 +213,13 @@ class PostgresFlowIT {
                 var next = finished(reports, firstSource, 2);
                 assertThat(next.latest().baselineId()).isEqualTo(initial.snapshot().id());
                 assertThat(next.snapshot().offers()).containsOnlyKeys("002");
-                assertThat(next.photos().checked()).isEqualTo(1);
+                assertThat(next.photos().checked()).isEqualTo(128);
+                assertThat(next.photos().skipped()).isEqualTo(1);
+                assertThat(next.photos().pending()).isZero();
+                assertThat(read(home)).contains("Проверено 128 из 129", "Пропущено 1", "Проверка завершена с пропусками");
                 assertThat(next.photos().issues()).singleElement().satisfies(issue ->
                     assertThat(issue.check().url()).startsWith("http://127.0.0.1:"));
-                assertThat(photoRequests).hasValue(1);
+                assertThat(photoRequests).hasValue(128);
                 assertThat(next.changes()).extracting(Change::type).containsExactly(ChangeType.ADDED, ChangeType.MISSING);
 
                 assertThat(submitForm(home, "feedUrl=" + encoded(secondUrl))).isEqualTo(302);
@@ -263,7 +273,7 @@ class PostgresFlowIT {
     }
 
     private static ReportData finished(Report reports, long source, int count) {
-        await().atMost(Duration.ofSeconds(8)).untilAsserted(() -> {
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
             var data = reports.read(source);
             assertThat(data.runs()).hasSize(count);
             assertThat(data.busy()).isFalse();
