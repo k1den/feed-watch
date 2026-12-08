@@ -29,6 +29,13 @@ class History {
             """).params(url, demo).query(Source.class).single();
     }
 
+    Source source(long id) {
+        return db.sql("""
+            select id, url, demo, scenario, latest_snapshot_id as latest, latest_baseline_id as baseline
+            from feed_source where id = ?
+            """).param(id).query(Source.class).single();
+    }
+
     void scenario(long sourceId, String scenario) {
         db.sql("update feed_source set scenario = ? where id = ? and demo")
             .params(scenario, sourceId).update();

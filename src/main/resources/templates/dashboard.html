@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta th:if="${data.busy()}" http-equiv="refresh" content="2">
+  <title>Фид на контроле</title>
+  <link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Фид на контроле</h1>
+      <p class="source" th:text="${data.source.demo ? 'Локальный демофид' : data.source.url}">Локальный демофид</p>
+    </div>
+    <form method="post" action="/checks">
+      <input type="hidden" name="token" th:value="${formToken}">
+      <label th:if="${data.source.demo}">Сценарий
+        <select name="scenario" th:disabled="${data.busy()}">
+          <option value="first" th:selected="${data.source.scenario == 'first'}">Первый снимок</option>
+          <option value="update" th:selected="${data.source.scenario == 'update'}">Обновление</option>
+          <option value="failure" th:selected="${data.source.scenario == 'failure'}">Сбой</option>
+        </select>
+      </label>
+      <button th:disabled="${data.busy()}">Проверить сейчас</button>
+    </form>
+  </header>
+
+  <dl class="timing">
+    <div><dt>Последняя попытка</dt><dd th:text="${data.latest() == null ? '—' : view.date(data.latest().started)}">—</dd></div>
+    <div><dt>Последний успешный снимок</dt><dd th:text="${data.snapshot == null ? '—' : view.date(data.snapshot.capturedAt)}">—</dd></div>
+  </dl>
+  <div class="notice" role="status" th:if="${data.busy()}">
+    <strong th:text="${view.feedStatus(data.latest())}"></strong>
+  </div>
+  <div class="notice warning" role="alert" th:if="${data.latest() != null and !data.busy() and data.latest().status.name() != 'OK'}">
+    <strong th:text="${view.feedStatus(data.latest())}"></strong>
+    <span th:text="${data.latest().reason}"></span>
+    <p th:if="${data.snapshot != null}">Статистика и изменения по снимку от <time th:text="${view.date(data.snapshot.capturedAt)}"></time>.</p>
+  </div>
+
+  <p class="notice" th:if="${data.snapshot == null}">Данных пока нет.</p>
+  <th:block th:if="${data.snapshot != null}">
+    <dl class="metrics">
+      <div><dt>Объявлений</dt><dd th:text="${data.snapshot.offers.size()}"></dd></div>
+      <div><dt>Добавлено</dt><dd th:text="${data.count(types[0])}"></dd></div>
+      <div><dt>Пропало из фида</dt><dd th:text="${data.count(types[1])}"></dd></div>
+      <div><dt>Изменили фото</dt><dd th:text="${data.count(types[2])}"></dd></div>
+    </dl>
+    <section>
+      <div class="section-header">
+        <h2>Изменения</h2>
+        <form method="get" action="/">
+          <label>Тип
+            <select name="type">
+              <option value="">Все изменения</option>
+              <option th:each="type : ${types}" th:value="${type.name()}" th:selected="${filter == type}" th:text="${type.label()}"></option>
+            </select>
+          </label>
+          <button class="secondary">Применить</button>
+        </form>
+      </div>
+      <p th:if="${changes.isEmpty()}" th:text="${data.source.baseline == null ? 'Первый снимок сохранён. Сравнение появится после следующей успешной проверки.' : 'Изменений в этой выборке нет.'}"></p>
+      <div class="table-wrap" th:unless="${changes.isEmpty()}">
+        <table>
+          <thead><tr><th>Изменение</th><th>ID</th><th>Объявление</th><th>Фотографии</th></tr></thead>
+          <tbody>
+          <tr th:each="change : ${changes}">
+            <td th:text="${change.type.label()}"></td>
+            <td class="id" th:text="${change.offer.id}"></td>
+            <td>
+              <strong th:text="${change.offer.title}"></strong>
+              <a th:if="${view.link(change.offer.url) != null}" th:href="${view.link(change.offer.url)}" th:text="${change.offer.url}"></a>
+              <span th:unless="${view.link(change.offer.url) != null}" th:text="${change.offer.url.isEmpty() ? '—' : change.offer.url}"></span>
+            </td>
+            <td>
+              <span th:if="${change.reordered}">Изменился только порядок.</span>
+              <span th:if="${change.type.name() != 'PHOTOS'}">—</span>
+              <ul th:unless="${change.added.isEmpty() and change.removed.isEmpty()}">
+                <li th:each="photo : ${change.added}" th:text="|Добавлено: ${photo}|"></li>
+                <li th:each="photo : ${change.removed}" th:text="|Пропало: ${photo}|"></li>
+              </ul>
+            </td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </th:block>
+
+  <section>
+    <h2>История проверок</h2>
+    <p th:if="${data.runs.isEmpty()}">Попыток пока не было.</p>
+    <div class="table-wrap" th:unless="${data.runs.isEmpty()}">
+      <table>
+        <thead><tr><th>Начало</th><th>Результат XML</th><th>Причина</th></tr></thead>
+        <tbody>
+        <tr th:each="run : ${data.runs}">
+          <td th:text="${view.date(run.started)}"></td>
+          <td th:text="${view.feedStatus(run)}"></td>
+          <td th:text="${run.reason ?: '—'}"></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
