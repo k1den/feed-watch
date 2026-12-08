@@ -64,6 +64,10 @@ class CheckService {
 
     long sourceId() { return sourceId; }
 
+    synchronized boolean setPublicPhotoHosts(long sourceId, boolean enabled) {
+        return !active && !closing && this.sourceId == sourceId && history.setPublicPhotoHosts(sourceId, enabled);
+    }
+
     synchronized boolean start(String target, String scenario) {
         if (active || closing) {
             return false;

@@ -136,6 +136,15 @@
             th:text="${view.photoStatus(data.photos.status)}"></span>
     </header>
     <div class="photo-summary">
+      <p class="note" role="status" th:if="${photoFeedback != null}" th:text="${photoFeedback}"></p>
+      <form class="photo-policy" method="post" action="/photos/domains" th:unless="${data.source.demo}">
+        <input type="hidden" name="token" th:value="${formToken}">
+        <input type="hidden" name="sourceId" th:value="${data.source.id}">
+        <input type="hidden" name="enabled" th:value="${!data.source.publicPhotoHosts}">
+        <p th:text="${data.source.publicPhotoHosts ? 'Разрешены публичные домены фотографий из этого фида.' : 'Сейчас проверяются домен фида и домены из настроек.'}"></p>
+        <button class="button button-secondary" type="submit" th:disabled="${data.busy()}"
+                th:text="${data.source.publicPhotoHosts ? 'Вернуть список доменов' : 'Разрешить публичные домены этого фида'}"></button>
+      </form>
       <div class="coverage">
         <strong th:text="|Проверено ${data.photos.checked} из ${data.photos.total}|"></strong>
         <progress th:if="${data.photos.total > 0}" th:value="${data.photos.checked}" th:attr="max=${data.photos.total}"

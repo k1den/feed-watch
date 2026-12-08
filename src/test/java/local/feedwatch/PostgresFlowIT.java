@@ -143,16 +143,19 @@ class PostgresFlowIT {
     @Test
     void switchesToUrlAndFetchesFreshXmlAcrossRestarts() throws Exception {
         var requests = new AtomicInteger();
+        var photoRequests = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         String url = "http://feed.example.org:" + server.getAddress().getPort() + "/feed.xml";
         server.createContext("/feed.xml", exchange -> {
             try (exchange) {
                 int count = requests.incrementAndGet();
                 String id = exchange.getRequestURI().getQuery() == null ? (count == 1 ? "001" : "002") : "003";
-                String photo = url.replace("/feed.xml", "/photo.jpg");
+                String cdn = count == 1 ? "cdn.example.org" : "another-cdn.example.org";
+                String photo = url.replace("feed.example.org", cdn).replace("/feed.xml", "/photo.jpg");
+                String blockedPhoto = photo.replace(cdn, "127.0.0.1");
                 var body = ("""
-                    <realty-feed><offer internal-id="%s"><image>%s</image></offer></realty-feed>
-                    """.formatted(id, photo)).getBytes(StandardCharsets.UTF_8);
+                    <realty-feed><offer internal-id="%s"><image>%s</image><image>%s</image></offer></realty-feed>
+                    """.formatted(id, photo, blockedPhoto)).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
@@ -160,6 +163,7 @@ class PostgresFlowIT {
         var jpeg = new DemoFeed().photo("https://images.example.org/front.jpg").bytes();
         server.createContext("/photo.jpg", exchange -> {
             try (exchange) {
+                photoRequests.incrementAndGet();
                 exchange.sendResponseHeaders(200, jpeg.length);
                 exchange.getResponseBody().write(jpeg);
             }
@@ -168,6 +172,7 @@ class PostgresFlowIT {
         try (var postgres = new PostgreSQLContainer<>("postgres:17.7-alpine")) {
             postgres.start();
             long chosen;
+            long firstSource;
             String secondUrl = url + "?source=other";
             try (var app = open(postgres)) {
                 var home = home(app);
@@ -181,19 +186,30 @@ class PostgresFlowIT {
                 assertThat(requests).hasValue(0);
 
                 assertThat(submitForm(home, "scenario=first&feedUrl=" + encoded(url))).isEqualTo(302);
-                long firstSource = checks.sourceId();
+                firstSource = checks.sourceId();
                 assertThat(firstSource).isNotEqualTo(demo);
                 var initial = finished(reports, firstSource, 1);
                 assertThat(initial.source().url()).isEqualTo(url);
                 assertThat(initial.snapshot().offers()).containsOnlyKeys("001");
-                assertThat(initial.photos().checked()).isEqualTo(1);
-                assertThat(initial.photos().issues()).isEmpty();
+                assertThat(initial.photos().checked()).isZero();
+                assertThat(initial.photos().issues()).hasSize(2)
+                    .allSatisfy(issue -> assertThat(issue.check().result()).isEqualTo(PhotoResult.NOT_CHECKED));
                 assertThat(initial.changes()).isEmpty();
+                assertThat(photoRequests).hasValue(0);
+                assertThat(read(home)).contains("Разрешить публичные домены этого фида");
+                assertThat(post(home, "photos/domains", "token=invalid&sourceId=" + firstSource + "&enabled=true"))
+                    .isEqualTo(403);
+                assertThat(submitForm(home, "photos/domains", "sourceId=" + firstSource + "&enabled=true")).isEqualTo(302);
+                assertThat(read(home)).contains("Настройка доменов применяется", "Вернуть список доменов");
 
                 assertThat(submitForm(home, "feedUrl=" + encoded(url))).isEqualTo(302);
                 var next = finished(reports, firstSource, 2);
                 assertThat(next.latest().baselineId()).isEqualTo(initial.snapshot().id());
                 assertThat(next.snapshot().offers()).containsOnlyKeys("002");
+                assertThat(next.photos().checked()).isEqualTo(1);
+                assertThat(next.photos().issues()).singleElement().satisfies(issue ->
+                    assertThat(issue.check().url()).startsWith("http://127.0.0.1:"));
+                assertThat(photoRequests).hasValue(1);
                 assertThat(next.changes()).extracting(Change::type).containsExactly(ChangeType.ADDED, ChangeType.MISSING);
 
                 assertThat(submitForm(home, "feedUrl=" + encoded(secondUrl))).isEqualTo(302);
@@ -202,6 +218,8 @@ class PostgresFlowIT {
                 var different = finished(reports, chosen, 1);
                 assertThat(different.snapshot().offers()).containsOnlyKeys("003");
                 assertThat(different.changes()).isEmpty();
+                assertThat(different.source().publicPhotoHosts()).isFalse();
+                assertThat(different.photos().checked()).isZero();
                 assertThat(reports.read(firstSource).runs()).hasSize(2);
                 assertThat(requests).hasValue(3);
             }
@@ -210,6 +228,8 @@ class PostgresFlowIT {
                 var reports = app.getBean(Report.class);
                 assertThat(checks.sourceId()).isEqualTo(chosen);
                 assertThat(reports.read(chosen).source().url()).isEqualTo(secondUrl);
+                assertThat(reports.read(firstSource).source().publicPhotoHosts()).isTrue();
+                assertThat(reports.read(chosen).source().publicPhotoHosts()).isFalse();
                 checks.scheduledCheck();
                 assertThat(finished(reports, chosen, 2).latest().status()).isEqualTo(FeedStatus.OK);
                 assertThat(requests).hasValue(4);
@@ -226,9 +246,13 @@ class PostgresFlowIT {
     }
 
     private int submitForm(String home, String fields) throws Exception {
+        return submitForm(home, "checks", fields);
+    }
+
+    private int submitForm(String home, String route, String fields) throws Exception {
         var matcher = TOKEN.matcher(read(home));
         assertThat(matcher.find()).isTrue();
-        return post(home, "token=" + matcher.group(1) + "&" + fields);
+        return post(home, route, "token=" + matcher.group(1) + "&" + fields);
     }
 
     private static ServletWebServerApplicationContext open(PostgreSQLContainer<?> pg) {
@@ -265,11 +289,11 @@ class PostgresFlowIT {
     }
 
     private int submit(String home, String scenario, String token) throws Exception {
-        return post(home, "token=" + token + "&scenario=" + scenario);
+        return post(home, "checks", "token=" + token + "&scenario=" + scenario);
     }
 
-    private int post(String home, String body) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create(home + "checks")).timeout(Duration.ofSeconds(5))
+    private int post(String home, String route, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(home + route)).timeout(Duration.ofSeconds(5))
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
@@ -282,7 +306,7 @@ class PostgresFlowIT {
         @Bean @Primary BoundedHttp mockedFeedHttp() {
             return new BoundedHttp(new DnsResolver() {
                 @Override public InetAddress[] resolve(String host) throws UnknownHostException {
-                    if (!host.equals("feed.example.org")) {
+                    if (!java.util.Set.of("feed.example.org", "cdn.example.org", "another-cdn.example.org").contains(host)) {
                         throw new UnknownHostException(host);
                     }
                     return new InetAddress[] {InetAddress.getLoopbackAddress()};

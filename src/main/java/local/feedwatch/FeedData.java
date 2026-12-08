@@ -5,7 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 record Offer(String id, String title, String url, List<String> photos) {}
-record Source(long id, String url, boolean demo, String scenario, Long latest, Long baseline) {}
+record Source(long id, String url, boolean demo, String scenario, Long latest, Long baseline,
+              boolean publicPhotoHosts) {}
 record Snapshot(long id, OffsetDateTime capturedAt, Map<String, Offer> offers) {}
 
 enum FeedStatus { RUNNING, OK, EMPTY, INVALID_XML, HTTP_ERROR, NETWORK_ERROR, LIMIT, BLOCKED, INTERRUPTED, INTERNAL_ERROR }

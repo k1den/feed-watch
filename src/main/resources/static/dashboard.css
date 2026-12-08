@@ -257,6 +257,19 @@ a.table-url:hover { color: #111827; }
 .photo-diff b { display: inline-block; margin-inline-end: .3rem; font-size: .78rem; }
 .photo-diff span { color: var(--muted); font: .74rem var(--mono); }
 .photo-summary { padding: 0 1.15rem .85rem; display: grid; gap: .42rem; }
+.photo-policy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .6rem 1rem;
+  padding: .65rem .78rem;
+  margin-bottom: .35rem;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--subtle);
+}
+.photo-policy .button { white-space: normal; text-align: left; }
 .coverage { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .7rem; }
 .coverage span, .issue-detail { color: var(--muted); font-size: .8rem; }
 progress { width: 6.5rem; height: .4rem; accent-color: var(--good); }

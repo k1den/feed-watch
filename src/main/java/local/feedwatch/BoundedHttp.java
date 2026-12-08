@@ -31,6 +31,7 @@ import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 
 record HttpSample(int code, String contentType, byte[] bytes) {}
 
@@ -79,8 +80,17 @@ class BoundedHttp implements AutoCloseable {
 
     HttpSample fetch(String url, Set<String> allowedHosts, Duration timeout, int limit, boolean prefix)
             throws IOException, FeedProblem {
+        return fetch(url, allowedHosts::contains, timeout, limit, prefix);
+    }
+
+    HttpSample fetchPublicPhoto(String url, Duration timeout) throws IOException, FeedProblem {
+        return fetch(url, host -> true, timeout, 512, true);
+    }
+
+    private HttpSample fetch(String url, Predicate<String> allowedHost, Duration timeout, int limit, boolean prefix)
+            throws IOException, FeedProblem {
         URI uri = checkedUri(url);
-        if (!allowedHosts.contains(host(uri))) {
+        if (!allowedHost.test(host(uri))) {
             throw new FeedProblem(FeedStatus.BLOCKED, "Домен отсутствует в списке разрешённых.");
         }
 

@@ -55,6 +55,9 @@ class FeedInput {
         if (source.demo()) {
             return (url, timeout) -> demoFeed.photo(url);
         }
+        if (source.publicPhotoHosts()) {
+            return http::fetchPublicPhoto;
+        }
         var allowed = new HashSet<>(photoHosts);
         allowed.add(BoundedHttp.host(BoundedHttp.checkedUri(source.url())));
         return (url, timeout) -> http.fetch(url, allowed, timeout, 512, true);

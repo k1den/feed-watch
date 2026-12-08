@@ -51,10 +51,7 @@ class Dashboard {
                  @RequestParam(required = false) String feedUrl,
                  @RequestParam(defaultValue = "false") boolean useDemo,
                  HttpServletRequest request, RedirectAttributes redirect) {
-        local(request);
-        if (!formToken.equals(token)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
+        authorize(request, token);
         if (scenario != null && !SCENARIOS.contains(scenario)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -73,6 +70,25 @@ class Dashboard {
             redirect.addFlashAttribute("feedback", "Проверка уже выполняется. Дождитесь её завершения.");
         }
         return "redirect:/";
+    }
+
+    @PostMapping("/photos/domains")
+    String photoDomains(@RequestParam String token, @RequestParam long sourceId, @RequestParam boolean enabled,
+                        HttpServletRequest request, RedirectAttributes redirect) {
+        authorize(request, token);
+        if (checks.setPublicPhotoHosts(sourceId, enabled)) {
+            redirect.addFlashAttribute("photoFeedback", "Настройка доменов применяется со следующей проверки.");
+        } else {
+            redirect.addFlashAttribute("photoFeedback", "Дождитесь окончания проверки и обновите страницу фида.");
+        }
+        return "redirect:/#photos";
+    }
+
+    private void authorize(HttpServletRequest request, String token) {
+        local(request);
+        if (!formToken.equals(token)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
     }
 
     private static void local(HttpServletRequest request) {

@@ -25,16 +25,23 @@ class History {
         db.sql("insert into feed_source (url, demo) values (?, ?) on conflict do nothing")
             .params(url, demo).update();
         return db.sql("""
-            select id, url, demo, scenario, latest_snapshot_id as latest, latest_baseline_id as baseline
+            select id, url, demo, scenario, latest_snapshot_id as latest, latest_baseline_id as baseline,
+                   public_photo_hosts
             from feed_source where url = ? and demo = ?
             """).params(url, demo).query(Source.class).single();
     }
 
     Source source(long id) {
         return db.sql("""
-            select id, url, demo, scenario, latest_snapshot_id as latest, latest_baseline_id as baseline
+            select id, url, demo, scenario, latest_snapshot_id as latest, latest_baseline_id as baseline,
+                   public_photo_hosts
             from feed_source where id = ?
             """).param(id).query(Source.class).single();
+    }
+
+    boolean setPublicPhotoHosts(long sourceId, boolean enabled) {
+        return db.sql("update feed_source set public_photo_hosts = ? where id = ? and not demo")
+            .params(enabled, sourceId).update() == 1;
     }
 
     Optional<Long> activeSource(String configuredUrl) {
