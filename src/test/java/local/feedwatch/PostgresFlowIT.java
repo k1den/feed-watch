@@ -102,7 +102,12 @@ class PostgresFlowIT {
                 }
 
                 var history = app.getBean(History.class);
-                var other = history.source("https://separate.example.org/feed.xml", false);
+                // A long, poorly compressible query can exceed a btree index entry.
+                String query = new java.util.Random(124).ints(6000, 'a', 'z' + 1)
+                    .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+                String separateUrl = "https://separate.example.org/feed.xml?ref=" + query;
+                var other = history.source(separateUrl, false);
+                assertThat(history.source(separateUrl, false).id()).isEqualTo(other.id());
                 long run = history.begin(other.id());
                 long snapshot = history.save(other.id(), run, initial.snapshot().offers());
                 history.finishPhotos(other.id(), run, new PhotoWork(null, true), null);
