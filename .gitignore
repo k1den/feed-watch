@@ -1,0 +1,12 @@
+target/
+.env
+.env.*
+!.env.example
+*.log
+*.db
+.idea/
+.vscode/
+*.iml
+real-feeds/
+reports/
+data/

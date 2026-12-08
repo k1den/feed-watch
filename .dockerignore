@@ -1,0 +1,8 @@
+.git
+target
+.env
+.env.*
+*.log
+real-feeds
+reports
+data

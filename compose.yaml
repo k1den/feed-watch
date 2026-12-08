@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:17.7-alpine
+    environment:
+      POSTGRES_DB: feedwatch
+      POSTGRES_USER: feedwatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feed-watch-local}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "feedwatch", "-d", "feedwatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/feedwatch
+      SPRING_DATASOURCE_USERNAME: feedwatch
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-feed-watch-local}
+      FEED_URL: ${FEED_URL:-}
+      PHOTO_ALLOWED_HOSTS: ${PHOTO_ALLOWED_HOSTS:-}
+      CHECK_INTERVAL_MINUTES: ${CHECK_INTERVAL_MINUTES:-60}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+volumes:
+  database:
