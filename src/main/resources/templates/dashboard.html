@@ -89,16 +89,50 @@
     </section>
   </th:block>
 
+  <section th:if="${data.photos != null}">
+    <div class="section-header">
+      <h2>Фотографии</h2>
+      <span class="photo-status" th:text="${view.photoStatus(data.photos.status)}"></span>
+    </div>
+    <p><strong th:text="|Проверено ${data.photos.checked} из ${data.photos.total}|"></strong>
+       <span th:if="${data.photos.checked < data.photos.total}" th:text="| · не проверено ${data.photos.total - data.photos.checked}|"></span></p>
+    <p th:if="${data.photos.missing > 0}">
+      <span th:text="|Объявлений без ссылок на фото: ${data.photos.missing}. ID: |"></span>
+      <span class="id" th:text="${#strings.listJoin(data.photos.missingIds, ', ')}"></span>
+      <span th:if="${data.photos.missing > data.photos.missingIds.size()}">…</span>
+    </p>
+    <p class="note">Доступность измерена с сервера приложения. Результат не показывает, скачал ли изображение робот Яндекса.</p>
+    <div class="table-wrap" th:unless="${data.photos.issues.isEmpty()}">
+      <table>
+        <caption>Примеры проблем и непроверенных ссылок</caption>
+        <thead><tr><th>Результат</th><th>URL</th><th>ID объявлений</th><th>Время</th></tr></thead>
+        <tbody>
+        <tr th:each="issue : ${data.photos.issues}">
+          <td>
+            <strong th:text="${view.imageStatus(issue.check.result)}"></strong>
+            <span th:if="${issue.check.code != null}" th:text="|HTTP ${issue.check.code}. |"></span>
+            <span th:text="${issue.check.detail}"></span>
+          </td>
+          <td th:text="${issue.check.url}"></td>
+          <td class="id" th:text="${#strings.listJoin(issue.ids, ', ')}"></td>
+          <td th:text="${view.date(issue.check.checkedAt)}"></td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <section>
     <h2>История проверок</h2>
     <p th:if="${data.runs.isEmpty()}">Попыток пока не было.</p>
     <div class="table-wrap" th:unless="${data.runs.isEmpty()}">
       <table>
-        <thead><tr><th>Начало</th><th>Результат XML</th><th>Причина</th></tr></thead>
+        <thead><tr><th>Начало</th><th>Результат XML</th><th>Фотографии</th><th>Причина</th></tr></thead>
         <tbody>
         <tr th:each="run : ${data.runs}">
           <td th:text="${view.date(run.started)}"></td>
           <td th:text="${view.feedStatus(run)}"></td>
+          <td th:text="${view.photoStatus(run.photoStatus)}"></td>
           <td th:text="${run.reason ?: '—'}"></td>
         </tr>
         </tbody>

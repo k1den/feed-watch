@@ -52,7 +52,7 @@ class Dashboard {
         if (!formToken.equals(token)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (scenario != null && !SCENARIOS.contains(scenario)) {
+        if (scenario != null && (!checks.demo() || !SCENARIOS.contains(scenario))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         checks.start(scenario);
@@ -80,6 +80,27 @@ class Dashboard {
             // Отобразить неподдерживаемый URL обычным текстом.
         }
         return null;
+    }
+
+    public String photoStatus(String status) {
+        return switch (status) {
+            case "RUNNING" -> "Идёт проверка фотографий";
+            case "COMPLETE" -> "Проверка завершена";
+            case "PARTIAL" -> "Проверка завершена частично";
+            default -> "Не запускалась";
+        };
+    }
+
+    public String imageStatus(PhotoResult result) {
+        return switch (result) {
+            case AVAILABLE -> "Доступно";
+            case HTTP_ERROR -> "Недоступно";
+            case TIMEOUT -> "Таймаут";
+            case NETWORK_ERROR -> "Ошибка сети";
+            case UNEXPECTED -> "Неожиданный ответ";
+            case FORMAT_UNCHECKED -> "Формат не проверен";
+            case NOT_CHECKED -> "Не проверено";
+        };
     }
 
     public String feedStatus(Run run) {

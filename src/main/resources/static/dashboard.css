@@ -43,3 +43,7 @@ td strong { display: block; }
 .id { font-family: ui-monospace, monospace; }
 td ul { padding-left: 1.1rem; margin: 0; }
 a { color: var(--accent); }
+
+.note { color: var(--muted); font-size: .88rem; }
+.photo-status { color: var(--accent); font-size: .87rem; font-weight: 650; }
+caption { text-align: left; padding: .5rem .55rem; font-weight: 650; }

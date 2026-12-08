@@ -1,6 +1,6 @@
 package local.feedwatch;
 
-import org.springframework.jdbc.core.JdbcClient;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +61,7 @@ class History {
                 statement.setString(4, offer.url());
                 statement.setArray(5, statement.getConnection().createArrayOf("text", offer.photos().toArray(String[]::new)));
             });
-        db.sql("update check_run set feed_status = 'OK', snapshot_id = ?, baseline_id = ? where id = ?")
+        db.sql("update check_run set feed_status = 'OK', snapshot_id = ?, baseline_id = ?, photo_status = 'RUNNING' where id = ?")
             .param(snapshot).param(previous).param(run).update();
         db.sql("update feed_source set latest_snapshot_id = ?, latest_baseline_id = ? where id = ?")
             .param(snapshot).param(previous).param(sourceId).update();
@@ -72,6 +72,30 @@ class History {
         db.sql("""
             update check_run set finished_at = clock_timestamp(), feed_status = ?, reason = ? where id = ?
             """).param(status.name()).param(reason).param(run).update();
+    }
+
+    String photoCursor(long sourceId) {
+        return db.sql("select photo_cursor from feed_source where id = ?").param(sourceId)
+            .query(String.class).optional().orElse(null);
+    }
+
+    void photo(long run, ImageCheck result) {
+        db.sql("insert into image_check (run_id, url, result, code, checked_at, detail) values (?, ?, ?, ?, ?, ?)")
+            .param(run).param(result.url()).param(result.result().name()).param(result.code())
+            .param(result.checkedAt()).param(result.detail()).update();
+    }
+
+    List<ImageCheck> photos(long run) {
+        return db.sql("select url, result, code, checked_at, detail from image_check where run_id = ? order by url")
+            .param(run).query(ImageCheck.class).list();
+    }
+
+    @Transactional
+    void finishPhotos(long sourceId, long run, PhotoWork outcome, String reason) {
+        db.sql("update feed_source set photo_cursor = coalesce(?, photo_cursor) where id = ?")
+            .param(outcome.cursor()).param(sourceId).update();
+        db.sql("update check_run set finished_at = clock_timestamp(), photo_status = ?, reason = ? where id = ?")
+            .param(outcome.complete() ? "COMPLETE" : "PARTIAL").param(reason).param(run).update();
     }
 
     void interruptUnfinished() {
