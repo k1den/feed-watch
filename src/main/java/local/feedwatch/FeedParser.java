@@ -84,7 +84,8 @@ class FeedParser {
     private static List<Element> children(Element parent, String name) {
         var matches = new ArrayList<Element>();
         for (var child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element element && name.equals(element.getLocalName())) {
+            if (child instanceof Element element && name.equals(element.getLocalName())
+                && java.util.Objects.equals(parent.getNamespaceURI(), element.getNamespaceURI())) {
                 matches.add(element);
             }
         }

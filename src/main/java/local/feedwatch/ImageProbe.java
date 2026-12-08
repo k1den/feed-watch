@@ -42,6 +42,10 @@ class ImageProbe {
             return result(url, PhotoResult.FORMAT_UNCHECKED, status, "Сигнатура JPEG, PNG, GIF или WebP не распознана.");
         } catch (FeedProblem ex) {
             return result(url, PhotoResult.NOT_CHECKED, null, ex.getMessage());
+        } catch (BoundedHttp.HttpBodyFailure ex) {
+            return ex.getCause() instanceof InterruptedIOException
+                ? result(url, PhotoResult.TIMEOUT, ex.code, "Тело ответа не получено вовремя.")
+                : result(url, PhotoResult.NETWORK_ERROR, ex.code, "Не удалось прочитать тело ответа.");
         } catch (InterruptedIOException ex) {
             return result(url, PhotoResult.TIMEOUT, null, "Ответ не получен вовремя.");
         } catch (IOException ex) {

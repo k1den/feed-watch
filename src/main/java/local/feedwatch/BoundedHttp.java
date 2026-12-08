@@ -6,8 +6,10 @@ import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 import org.springframework.stereotype.Component;
 
@@ -87,14 +89,20 @@ class BoundedHttp implements AutoCloseable {
         if (prefix) {
             get.setHeader("Range", "bytes=0-" + (limit - 1));
         }
-        var cancel = deadlines.schedule(get::cancel, timeout.toNanos(), TimeUnit.NANOSECONDS);
-        try (var response = client.executeOpen(null, get, null)) {
-            int code = response.getCode();
-            var contentType = response.getFirstHeader("Content-Type");
-            String type = contentType == null ? "" : contentType.getValue();
-            var body = response.getEntity();
-            byte[] bytes = new byte[0];
+        var expired = new java.util.concurrent.atomic.AtomicBoolean();
+        var cancel = deadlines.schedule(() -> {
+            expired.set(true);
+            get.cancel();
+        }, timeout.toNanos(), TimeUnit.NANOSECONDS);
+        Integer code = null;
+        try {
+            var response = CloseableHttpResponse.adapt(client.executeOpen(null, get, null));
             try {
+                code = response.getCode();
+                var contentType = response.getFirstHeader("Content-Type");
+                String type = contentType == null ? "" : contentType.getValue();
+                var body = response.getEntity();
+                byte[] bytes = new byte[0];
                 if ((code == 200 || prefix && code == 206) && body != null) {
                     if (!prefix && body.getContentLength() > limit) {
                         throw tooLarge();
@@ -107,7 +115,7 @@ class BoundedHttp implements AutoCloseable {
                 return new HttpSample(code, type, bytes);
             } finally {
                 // Release the socket without draining an image or an error response.
-                get.cancel();
+                response.close(CloseMode.IMMEDIATE);
             }
         } catch (IOException ex) {
             for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
@@ -115,18 +123,20 @@ class BoundedHttp implements AutoCloseable {
                     throw new FeedProblem(FeedStatus.BLOCKED, "Домен разрешается в запрещённый IP-адрес.");
                 }
             }
-            if (get.isCancelled() && cancel.isDone() && !(ex instanceof InterruptedIOException)) {
-                throw new SocketTimeoutException("Request deadline exceeded");
-            }
-            throw ex;
+            IOException reason = expired.get() && !(ex instanceof InterruptedIOException)
+                ? new SocketTimeoutException("Request deadline exceeded") : ex;
+            throw code == null ? reason : new HttpBodyFailure(code, reason);
         } finally {
             cancel.cancel(false);
         }
     }
 
     static URI checkedUri(String url) throws FeedProblem {
+        if (url.length() > 8192) {
+            throw new FeedProblem(FeedStatus.BLOCKED, "URL длиннее 8192 символов.");
+        }
         try {
-            var uri = url.length() <= 8192 ? URI.create(url) : URI.create("");
+            var uri = URI.create(url);
             String scheme = uri.getScheme();
             if (("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
                 && uri.getRawUserInfo() == null && uri.getRawFragment() == null
@@ -179,6 +189,15 @@ class BoundedHttp implements AutoCloseable {
         deadlines.shutdownNow();
         dnsPool.shutdownNow();
         client.close();
+    }
+
+    static class HttpBodyFailure extends IOException {
+        final int code;
+
+        HttpBodyFailure(int code, IOException cause) {
+            super(cause);
+            this.code = code;
+        }
     }
 
     private static class BlockedAddress extends UnknownHostException {}

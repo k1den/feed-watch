@@ -19,6 +19,7 @@ record PhotoWork(String cursor, boolean complete) {}
 class PhotoStage {
     static final int LIMIT = 100;
     private static final Duration BUDGET = Duration.ofMinutes(3);
+    private static final long REQUEST_NANOS = Duration.ofSeconds(8).toNanos();
     private final java.util.concurrent.ExecutorService workers = Executors.newFixedThreadPool(
         4, Thread.ofPlatform().daemon().name("photo-check-", 0).factory());
     private final ImageProbe probe;
@@ -36,17 +37,27 @@ class PhotoStage {
         var urls = List.copyOf(groups(offers).keySet());
         var selected = batch(urls, history.photoCursor(sourceId));
         var queue = new ExecutorCompletionService<ImageCheck>(workers);
-        var tasks = selected.stream().map(url -> queue.submit(() -> probe.test(url, input::photo))).toList();
+        var tasks = selected.stream().map(url -> queue.submit(() -> {
+            long remaining = deadline - System.nanoTime();
+            return remaining <= 0 ? null : probe.test(url, address ->
+                input.photo(address, Duration.ofNanos(Math.min(remaining, REQUEST_NANOS))));
+        })).toList();
         var finished = new HashSet<String>();
         int checked = 0;
         try {
             for (int i = 0; i < tasks.size(); i++) {
                 long remaining = deadline - System.nanoTime();
-                var ready = remaining > 0 ? queue.poll(remaining, TimeUnit.NANOSECONDS) : queue.poll();
+                if (remaining <= 0) {
+                    break;
+                }
+                var ready = queue.poll(remaining, TimeUnit.NANOSECONDS);
                 if (ready == null) {
                     break;
                 }
                 var item = ready.get();
+                if (item == null) {
+                    break;
+                }
                 history.photo(run, item);
                 finished.add(item.url());
                 if (item.result() != PhotoResult.NOT_CHECKED) {

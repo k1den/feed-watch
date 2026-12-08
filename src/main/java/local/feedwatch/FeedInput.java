@@ -51,8 +51,8 @@ class FeedInput {
         }
     }
 
-    HttpSample photo(String photoUrl) throws IOException, FeedProblem {
+    HttpSample photo(String photoUrl, Duration timeout) throws IOException, FeedProblem {
         return demo() ? demoFeed.photo(photoUrl)
-            : http.fetch(photoUrl, photoHosts, Duration.ofSeconds(8), 512, true);
+            : http.fetch(photoUrl, photoHosts, timeout, 512, true);
     }
 }
